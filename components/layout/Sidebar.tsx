@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import { Card } from "../ui/Card";
 import { Text } from "../ui/Typography";
 import {
-  Users, Settings, Building2, FileText, LayoutDashboard, Ticket, Wallet, Banknote, Tags,
+  Users, Settings, Building2, FileText, LayoutDashboard, Ticket, Banknote, Tags,
   Megaphone, ScrollText, Receipt, Flag, Star, MapPin, CalendarDays,
 } from "lucide-react";
 

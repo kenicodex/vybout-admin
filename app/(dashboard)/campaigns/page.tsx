@@ -19,15 +19,17 @@ export default function CampaignsPage() {
   const [busyId, setBusyId] = useState<string | null>(null);
   const campaigns = useFetch<CampaignRow[]>(`admin/campaigns${toQuery({ status })}`);
 
-  const act = async (id: string, path: string, body: Record<string, string>, success: string) => {
+  const act = async (id: string, path: string, body: Record<string, string>, success: string): Promise<boolean> => {
     setBusyId(id);
     setNotice(null);
     try {
       await apiFetch(`admin/campaigns/${encodeURIComponent(id)}/${path}`, { method: "POST", body });
       setNotice({ kind: "success", text: success });
       campaigns.reload();
+      return true;
     } catch (err) {
       setNotice({ kind: "error", text: err instanceof ApiError ? err.message : "Action failed." });
+      return false;
     } finally {
       setBusyId(null);
     }
@@ -38,7 +40,9 @@ export default function CampaignsPage() {
       setNotice({ kind: "error", text: "Enter a dispute reason before flagging a campaign." });
       return;
     }
-    return act(c.id, "dispute", { reason: reason.trim() }, "Campaign flagged as disputed.").then(() => setReason(""));
+    return act(c.id, "dispute", { reason: reason.trim() }, "Campaign flagged as disputed.").then((ok) => {
+      if (ok) setReason("");
+    });
   };
 
   return (
