@@ -1,65 +1,142 @@
 "use client";
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import { useParams } from "next/navigation";
 import { Card } from "@/components/ui/Card";
-import { Text } from "@/components/ui/Typography";
-import { DataTable } from "@/components/table";
 import { Button } from "@/components/ui/Button";
+import { Text } from "@/components/ui/Typography";
+import { AsyncState } from "@/components/admin/AsyncState";
+import { Notice, type NoticeState } from "@/components/admin/Notice";
+import { StatusPill } from "@/components/admin/SimpleTable";
+import { useFetch } from "@/hooks/useFetch";
+import { useAuth } from "@/context/AuthContext";
+import { ApiError, apiFetch, formatDate } from "@/lib/api";
+import { ALL_ROLES, type AccountStatus, type AdminUserDetail, type Role } from "@/types/admin";
 
-// Dummy user details
-const user = {
-  id: "u1",
-  name: "Jane Doe",
-  email: "jane@acme.com",
-  joinedAt: "2024-05-01",
-  status: "Active"
-};
+export default function UserDetailPage() {
+  const { id } = useParams<{ id: string }>();
+  const { isSuperAdmin, user: me } = useAuth();
+  const { data, error, loading, reload } = useFetch<AdminUserDetail>(`admin/users/${encodeURIComponent(id)}`);
 
-// Dummy posts by user
-const posts = [
-  { id: "p1", title: "My First Post", date: "2024-06-02", views: 120 },
-  { id: "p2", title: "React Tips", date: "2024-06-05", views: 98 },
-];
+  const [notice, setNotice] = useState<NoticeState>(null);
+  const [busy, setBusy] = useState(false);
+  const [draftRoles, setDraftRoles] = useState<Role[]>([]);
 
-// Dummy jobs applied by user
-const appliedJobs = [
-  { id: "j1", title: "Frontend Developer", date: "2024-06-03", status: "Pending" },
-  { id: "j2", title: "Backend Developer", date: "2024-06-06", status: "Interview" },
-];
+  useEffect(() => {
+    if (data) setDraftRoles(data.roles);
+  }, [data]);
 
-export default function UserDetailsPage() {
-  // Columns for posts table
-  const postColumns = [
-    { accessorKey: "title", header: "Title" },
-    { accessorKey: "date", header: "Date" },
-    { accessorKey: "views", header: "Views" },
-  ];
+  const run = async (fn: () => Promise<unknown>, success: string) => {
+    setBusy(true);
+    setNotice(null);
+    try {
+      await fn();
+      setNotice({ kind: "success", text: success });
+      reload();
+    } catch (err) {
+      setNotice({ kind: "error", text: err instanceof ApiError ? err.message : "Action failed." });
+    } finally {
+      setBusy(false);
+    }
+  };
 
-  // Columns for applied jobs table
-  const jobColumns = [
-    { accessorKey: "title", header: "Job Title" },
-    { accessorKey: "date", header: "Applied Date" },
-    { accessorKey: "status", header: "Status" },
-  ];
+  const setStatus = (status: AccountStatus) =>
+    run(
+      () => apiFetch(`admin/users/${encodeURIComponent(id)}/status`, { method: "PATCH", body: { status } }),
+      status === "SUSPENDED" ? "Account suspended." : "Account activated.",
+    );
+
+  const saveRoles = () => {
+    if (draftRoles.length === 0) {
+      setNotice({ kind: "error", text: "Select at least one role." });
+      return;
+    }
+    return run(
+      () => apiFetch(`admin/users/${encodeURIComponent(id)}/roles`, { method: "PATCH", body: { roles: draftRoles } }),
+      "Roles updated.",
+    );
+  };
+
+  const toggleRole = (role: Role) =>
+    setDraftRoles((prev) => (prev.includes(role) ? prev.filter((r) => r !== role) : [...prev, role]));
+
+  const isSelf = me?.id === id;
 
   return (
     <div className="space-y-6">
-      <Card title="User Details">
-        <Text variant="h2">{user.name}</Text>
-        <Text>Email: {user.email}</Text>
-        <Text>Status: {user.status}</Text>
-        <Text>Joined At: {user.joinedAt}</Text>
-      </Card>
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        <Card title="User's Posts">
-          <DataTable data={posts} columns={postColumns} pageSize={5} showNumber={true} onViewRoute={(post) => `/posts/${post.id}`} />
-        </Card>
-        <Card title="Applied Jobs">
-          <DataTable data={appliedJobs} columns={jobColumns} pageSize={5} showNumber={true} onViewRoute={(job) => `/jobs/${job.id}`} />
-        </Card>
-      </div>
-      <Card title="Other Details">
-        <Text>Additional user info or actions can go here.</Text>
-        <Button variant="outline">Edit User</Button> 
-      </Card>
+      <Link href="/users" className="text-sm text-blue-600 hover:underline">&larr; Back to users</Link>
+      <AsyncState loading={loading} error={error} isEmpty={!data} emptyText="User not found." onRetry={reload}>
+        {data && (
+          <>
+            <Card title="Account">
+              <Text variant="h2" className="text-xl font-semibold">{data.profile?.displayName || data.email}</Text>
+              <dl className="mt-3 grid grid-cols-1 gap-2 text-sm md:grid-cols-2">
+                <div><dt className="text-gray-500">Email</dt><dd>{data.email}</dd></div>
+                <div><dt className="text-gray-500">Username</dt><dd>{data.profile?.username || "-"}</dd></div>
+                <div><dt className="text-gray-500">Status</dt><dd><StatusPill value={data.status} /></dd></div>
+                <div><dt className="text-gray-500">Joined</dt><dd>{formatDate(data.createdAt)}</dd></div>
+                <div><dt className="text-gray-500">City</dt><dd>{data.profile?.city || "-"}</dd></div>
+                <div><dt className="text-gray-500">Roles</dt><dd>{data.roles.join(", ")}</dd></div>
+              </dl>
+              <div className="mt-4 flex flex-wrap items-center gap-3">
+                {data.status === "ACTIVE" ? (
+                  <Button variant="outline" disabled={busy || isSelf} onClick={() => setStatus("SUSPENDED")}>
+                    Suspend account
+                  </Button>
+                ) : (
+                  <Button variant="outline" disabled={busy} onClick={() => setStatus("ACTIVE")}>
+                    Activate account
+                  </Button>
+                )}
+                {isSelf && <span className="text-xs text-gray-500">You cannot suspend your own account.</span>}
+              </div>
+            </Card>
+
+            <Card title="Activity">
+              <ul className="grid grid-cols-2 gap-4 text-sm md:grid-cols-4">
+                <li>Posts: <strong>{data._count.posts}</strong></li>
+                <li>Reviews: <strong>{data._count.reviews}</strong></li>
+                <li>Reservations: <strong>{data._count.reservations}</strong></li>
+                <li>Followers: <strong>{data._count.followers}</strong></li>
+              </ul>
+              <h3 className="mt-4 text-sm font-semibold text-gray-700">Business memberships</h3>
+              {data.memberships.length === 0 ? (
+                <p className="text-sm text-gray-500">None.</p>
+              ) : (
+                <ul className="mt-1 list-disc pl-5 text-sm">
+                  {data.memberships.map((m) => (
+                    <li key={`${m.business.id}-${m.role}`}>{m.business.name} ({m.role})</li>
+                  ))}
+                </ul>
+              )}
+            </Card>
+
+            <Card title="Roles">
+              {isSuperAdmin ? (
+                <div className="space-y-3">
+                  <div className="flex flex-wrap gap-4 text-sm">
+                    {ALL_ROLES.map((role) => (
+                      <label key={role} className="flex items-center gap-2">
+                        <input
+                          type="checkbox"
+                          checked={draftRoles.includes(role)}
+                          onChange={() => toggleRole(role)}
+                          disabled={busy || (isSelf && role === "SUPER_ADMIN")}
+                        />
+                        {role}
+                      </label>
+                    ))}
+                  </div>
+                  <Button size="sm" onClick={saveRoles} disabled={busy}>Save roles</Button>
+                </div>
+              ) : (
+                <p className="text-sm text-gray-600">Only super admins can change roles.</p>
+              )}
+            </Card>
+            <Notice notice={notice} />
+          </>
+        )}
+      </AsyncState>
     </div>
   );
 }
